@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fircik rang lista</title>
+  <style>
+    body { background:#0f172a; color:#e5e7eb; font-family:sans-serif; margin:0; padding:20px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+    h1 { margin:0; }
+    button { margin-left:8px; padding:8px 12px; border:none; border-radius:6px; cursor:pointer; }
+    button.primary { background:#0284c7; color:white; }
+    button.danger { background:#b91c1c; color:white; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; }
+    th, td { border:1px solid #1f2937; padding:8px; text-align:center; }
+    th { background:#1e293b; }
+    td.editable { cursor:pointer; }
+    td.editable:focus { outline:2px solid #38bdf8; }
+    .leaderboard { margin-top:20px; }
+    .lb-item { display:flex; align-items:center; justify-content:space-between; background:#1e293b; padding:10px; border-radius:8px; margin-bottom:8px; }
+    .lb-left { display:flex; align-items:center; gap:10px; }
+    .lb-left img { width:40px; height:40px; border-radius:50%; object-fit:cover; border:2px solid #334155; }
+    .rank { width:30px; height:30px; border-radius:50%; background:#334155; display:flex; align-items:center; justify-content:center; font-weight:bold; }
+    .rank.top { background:#22c55e; color:#03140a; }
+    .shame { font-size:12px; color:#ef4444; }
+    dialog { border:none; border-radius:8px; padding:20px; }
+    .input-row { display:flex; justify-content:space-between; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fircik rang lista</h1>
+    <div>
+      <button class="primary" id="addBtn">Dodaj subotu</button>
+      <button id="exportBtn">Izvoz JSON</button>
+      <button id="importBtn">Uvoz JSON</button>
+      <button class="danger" id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <table>
+    <thead>
+      <tr id="headerRow">
+        <th>Datum</th>
+      </tr>
+    </thead>
+    <tbody id="weeklyBody"></tbody>
+  </table>
+
+  <div class="leaderboard" id="leaderboard"></div>
+
+  <dialog id="addDialog">
+    <h3>Dodaj rezultate</h3>
+    <div class="input-row">
+      <label>Datum:</label>
+      <input type="date" id="matchDate" />
+    </div>
+    <div id="playerInputs"></div>
+    <div style="margin-top:10px; text-align:right;">
+      <button class="primary" id="saveMatch">Sačuvaj</button>
+      <button id="closeDialog">Zatvori</button>
+    </div>
+  </dialog>
+
+  <script>
+    // Igrači sa slikama
+    const players = [
+      { name:"Raco", img:"images/Raco.jpg" },
+      { name:"Vera", img:"images/Vera.jpg" },
+      { name:"Nešo", img:"images/Nešo.jpg" },
+      { name:"Vesna", img:"images/Vesna.jpg" },
+      { name:"Ljubo", img:"images/Ljubo.jpg" },
+      { name:"Maja", img:"images/Maja.jpg" }
+    ];
+
+    const STORAGE_KEY = "fircik-scores-v2";
+    let matches = [];
+
+    function load(){ const raw=localStorage.getItem(STORAGE_KEY); if(raw) matches=JSON.parse(raw); }
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(matches)); }
+
+    function todayISO(){ const d=new Date(); return d.toISOString().slice(0,10); }
+
+    function sumTotals(){
+      const totals={}; players.forEach(p=>totals[p.name]=0);
+      matches.forEach(m=>players.forEach(p=>totals[p.name]+=Number(m.scores[p.name]||0)));
+      return totals;
+    }function sumTotals(){
+      const totals={}; players.forEach(p=>totals[p.name]=0);
+      matches.forEach(m=>players.forEach(p=>totals[p.name]+=Number(m.scores[p.name]||0)));
+      return totals;
+    }
+
+    function renderHeader(){
+      const header=document.getElementById("headerRow");
+      header.innerHTML="<th>Datum</th>";
+      const totals=sumTotals();
+      players.forEach(p=>{
+        const th=document.createElement("th");
+        th.innerHTML=`<div>${p.name}<br><span style="font-size:12px;color:#9ca3af">Zbir: <span data-total="${p.name}">${totals[p.name]}</span></span></div>`;
+        header.appendChild(th);
+      });
+    }
+
+    function renderTable(){
+      const tbody=document.getElementById("weeklyBody");
+      tbody.innerHTML="";
+      matches.forEach((m,i)=>{
+        const tr=document.createElement("tr");
+        const tdDate=document.createElement("td"); tdDate.textContent=m.date; tr.appendChild(tdDate);
+        players.forEach(p=>{
+          const td=document.createElement("td");
+          td.textContent=m.scores[p.name]||0;
+          td.contentEditable="true"; td.className="editable";
+          td.addEventListener("keydown",ev=>{
+            if(ev.key==="Enter"){ ev.preventDefault();
+              const val=Number(td.textContent.trim());
+              if(isFinite(val)){ matches[i].scores[p.name]=val; save(); updateAll(); }
+            }
+          });
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderLeaderboard(){
+      const wrap=document.getElementById("leaderboard");
+      wrap.innerHTML="";
+      const totals=sumTotals();
+      const entries=players.map(p=>({name:p.name,img:p.img,total:totals[p.name]})).sort((a,b)=>b.total-a.total);
+      entries.forEach((e,idx)=>{
+        const div=document.createElement("div"); div.className="lb-item";
+        div.innerHTML=`
+          <div class="lb-left">
+            <div class="rank ${idx===0?"top":""}">${idx+1}</div>
+            <img src="${e.img}" alt="${e.name}">
+            <div>
+              <div>${e.name} ${idx===0?"👑":""}</div>
+              ${idx===entries.length-1?`<div class="shame">Loozer</div>`:""}
+            </div>
+          </div>
+          <div>${e.total}</div>
+        `;
+        wrap.appendChild(div);
+      });
+      document.querySelectorAll("span[data-total]").forEach(el=>{
+        const p=el.getAttribute("data-total"); el.textContent=totals[p];
+      });
+    }
+
+    function updateAll(){ renderHeader(); renderTable(); renderLeaderboard(); }
+
+    // Modal
+    const addDialog=document.getElementById("addDialog");
+    document.getElementById("addBtn").onclick=()=>{
+      document.getElementById("matchDate").value=todayISO();
+      const inputs=document.getElementById("playerInputs"); inputs.innerHTML="";
+      players.forEach(p=>{
+        const row=document.createElement("div"); row.className="input-row";
+        row.innerHTML=`<label>${p.name}</label><input type="number" data-player="${p.name}" />`;
+        inputs.appendChild(row);
+      });
+      addDialog.showModal();
+    };
+    document.getElementById("closeDialog").onclick=()=>addDialog.close();
+    document.getElementById("saveMatch").onclick=()=>{
+      const date=document.getElementById("matchDate").value||todayISO();
+      const scores={}; players.forEach(p=>{
+        const inp=document.querySelector(`input[data-player="${p.name}"]`);
+        scores[p.name]=Number(inp.value)||0;
+      });
+      const idx=matches.findIndex(m=>m.date===date);
+      if(idx>=0) matches[idx].scores=scores; else matches.push({date,scores});
+      matches.sort((a,b)=>a.date.localeCompare(b.date));
+      save(); updateAll(); addDialog.close();
+    };
+
+    // Export/Import/Reset
+    document.getElementById("exportBtn").onclick=()=>{
+      const blob=new Blob([JSON.stringify(matches,null,2)],{type:"application/json"});
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="fircik.json"; a.click();
+    };
+    document.getElementById("importBtn").onclick=()=>{
+      const input=document.createElement("input");
+      input.type="file";
+      input.accept="application/json";
+      input.onchange=()=>{
+        const file=input.files[0];
+        const reader=new FileReader();
+        reader.onload=e=>{
+          try {
+            const data=JSON.parse(e.target.result);
+            if(Array.isArray(data)){
+              matches=data;
+              save(); updateAll();
+            } else alert("Neispravan format JSON fajla.");
+          } catch {
+            alert("Greška pri čitanju fajla.");
+          }
+        };
+        reader.readAsText(file);
+      };
+      input.click();
+    };
+    document.getElementById("resetBtn").onclick=()=>{
+      if(confirm("Da li ste sigurni da želite da obrišete sve rezultate?")){
+        matches=[]; save(); updateAll();
+      }
+    };
+
+    load(); updateAll();
+  </script>
+</body>
+</html>
